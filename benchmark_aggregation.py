@@ -18,16 +18,16 @@ WARMUPS = 2
 REPETITIONS = 9
 
 
-def prepare_releases():
+def prepare_releases(count: int):
     keys = [
-        lpq.XmssSecretKey.from_seed_pruned(token_bytes(32), 0, max(RELEASE_COUNTS) - 1)
+        lpq.XmssSecretKey.from_seed_pruned(token_bytes(32), 0, count - 1)
         for _ in range(2)
     ]
     public_keys = tuple(key.public_key for key in keys)
     messages = []
     signed_claims = []
     with TemporaryDirectory() as directory:
-        for index in range(max(RELEASE_COUNTS)):
+        for index in range(count):
             artifact = Path(directory) / f"release-{index}.bin"
             artifact.write_bytes(f"Benchmark artifact {index}\n".encode("ascii"))
             message = release_message(artifact, str(index + 1), project="aggregation-benchmark")
@@ -57,12 +57,18 @@ def median_ms(verify, *args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--counts", nargs="+", type=int, default=RELEASE_COUNTS, metavar="COUNT",
+        help="Release counts to benchmark in order (default: %(default)s)",
+    )
     parser.add_argument("--low-memory", action="store_true",
                         help="Trade proving time for lower peak memory")
     args = parser.parse_args()
+    if min(args.counts) < 1:
+        parser.error("--counts requires positive release counts")
 
     lpq.set_low_memory(args.low_memory)
-    public_keys, messages, all_signed_claims = prepare_releases()
+    public_keys, messages, all_signed_claims = prepare_releases(max(args.counts))
 
     # Warm up the prover before timing a batch.
     lpq.aggregate(xmss=all_signed_claims[:len(public_keys)])
@@ -70,7 +76,7 @@ def main():
     print("| Releases | Direct bytes | Aggregate bytes | Direct verify (ms) |"
           " Aggregate verify (ms) | Prove (s) |", flush=True)
     print("| ---: | ---: | ---: | ---: | ---: | ---: |", flush=True)
-    for count in RELEASE_COUNTS:
+    for count in args.counts:
         signed_claims = all_signed_claims[:count * len(public_keys)]
         claims = [(public_key, message) for public_key, message, _ in signed_claims]
         public_bytes = sum(map(len, public_keys)) + sum(map(len, messages[:count]))

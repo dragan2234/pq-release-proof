@@ -74,11 +74,13 @@ After installing `requirements.txt` in the virtual environment, run:
 .venv/bin/python -B benchmark_aggregation.py
 ```
 
-The script generates two fresh test keys and signs 128 release messages made
-with `release_message`. Each key uses leaf indices 0 through 127 once. Each
-batch reuses the corresponding prefix of these signatures for both direct
-verification and one LeanVM aggregate. Use `--low-memory` to trade proving time
-for lower peak memory.
+The default batch sizes are 1, 8, 32, and 128 releases. Pass a space-separated
+list of positive integers to `--counts` to choose other sizes. The script
+generates two fresh test keys and uses `release_message` to prepare enough
+messages for the largest batch. Each key uses one distinct leaf index per
+release. Each batch reuses the corresponding prefix of these signatures for
+both direct verification and one LeanVM aggregate. Use `--low-memory` to trade
+proving time for lower peak memory.
 
 The byte counts are compact verification payload sizes. Both include the two
 32-byte public keys once per batch and one 32-byte manifest digest per release.
@@ -105,3 +107,27 @@ Proof sizes can vary across runs.
 | 8 | 25216 | 171592 | 0.273 | 7.855 | 0.061 |
 | 32 | 100672 | 159524 | 1.113 | 8.151 | 0.134 |
 | 128 | 402496 | 182648 | 4.478 | 8.602 | 0.333 |
+
+### Payload size crossover
+
+On the same Mac and with the same settings, run the benchmark five times in
+separate processes with fresh test keys each time:
+
+```sh
+for run in 1 2 3 4 5; do
+  .venv/bin/python -B benchmark_aggregation.py --counts 48 56 64 80 || break
+done
+```
+
+Payload sizes include the same public inputs as the baseline. Verification
+times are the median of the five per-run medians for each method.
+
+| Releases | Direct bytes | Aggregate median (bytes) | Aggregate range (bytes) | Direct verify (ms) | Aggregate verify (ms) | Aggregate smaller |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 48 | 150,976 | 173,788 | 173,276–174,684 | 1.689 | 8.488 | 0/5 |
+| 56 | 176,128 | 176,396 | 175,500–176,844 | 1.973 | 8.528 | 2/5 |
+| 64 | 201,280 | 175,948 | 175,180–176,172 | 2.269 | 8.498 | 5/5 |
+| 80 | 251,584 | 166,752 | 166,080–167,264 | 2.860 | 8.728 | 5/5 |
+
+**64 releases** was the first tested size where the aggregate payload was
+smaller in all five runs. At 56 releases, it was smaller in two of five runs.
