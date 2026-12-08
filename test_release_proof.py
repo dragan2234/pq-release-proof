@@ -24,7 +24,7 @@ class ReleaseProofTests(unittest.TestCase):
             digest = keccak.new(digest_bits=256, data=b"pq-release-proof/v2\x00" + manifest)
             self.assertEqual(release_proof.release_message(artifact, version), digest.digest())
 
-    def test_proof_rejects_version_changes(self):
+    def test_proof_binds_artifact_and_version(self):
         with tempfile.TemporaryDirectory() as directory:
             artifact = Path(directory) / "release.bin"
             artifact.write_bytes(b"example release\n")
@@ -43,3 +43,7 @@ class ReleaseProofTests(unittest.TestCase):
                 with patch.object(release_proof, "MANIFEST_PREFIX", b"pq-release-proof/v3\x00"):
                     with self.assertRaises(release_proof.lpq.LeanPqError):
                         release_proof.verify(artifact, policy, signers, proof, version="1.0.0")
+            with self.subTest(artifact="changed contents"):
+                artifact.write_bytes(b"tampered release\n")
+                with self.assertRaises(release_proof.lpq.LeanPqError):
+                    release_proof.verify(artifact, policy, signers, proof, version="1.0.0")
