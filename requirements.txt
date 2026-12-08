@@ -1,1 +1,2 @@
 py-lean-pq==0.21.0
+pycryptodome==3.23.0
