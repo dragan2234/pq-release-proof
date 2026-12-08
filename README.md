@@ -65,3 +65,43 @@ The demo generates pruned leanXMSS keys from public test seeds. Use that policy
 only with the demo. Real leanXMSS signers need protected keys and durable
 tracking of one-time leaf indices. Deployments need a separate policy for
 choosing the expected version and preventing rollback.
+
+## Local aggregation benchmark
+
+After installing `requirements.txt` in the virtual environment, run:
+
+```sh
+.venv/bin/python -B benchmark_aggregation.py
+```
+
+The script generates two fresh test keys and signs 128 release messages made
+with `release_message`. Each key uses leaf indices 0 through 127 once. Each
+batch reuses the corresponding prefix of these signatures for both direct
+verification and one LeanVM aggregate. Use `--low-memory` to trade proving time
+for lower peak memory.
+
+The byte counts are compact verification payload sizes. Both include the two
+32-byte public keys once per batch and one 32-byte manifest digest per release.
+Both keys sign every release in a fixed order, so the verifier can reconstruct
+the claims from these shared inputs. The direct payload adds both serialized
+signatures per release. The aggregate payload adds the serialized proof once.
+The counts exclude transport framing, the trust policy, and the files or
+manifests used to reconstruct the digests in a release workflow.
+
+Verification times are medians of nine in-memory runs after two warm-ups per
+method and batch. Direct verification calls `xmss_verify` for each signature.
+Aggregate verification includes decoding and verifying the serialized proof
+with `Aggregate.from_bytes`. Proving time measures one `aggregate` call per
+batch after one untimed prover warm-up. Key generation, file hashing, signing,
+and proof serialization are outside the timed sections.
+
+Measured on an Apple M1 Pro with 16 GB RAM, macOS 26.2, Python 3.14.2, and
+`py-lean-pq` 0.21.0 in the default memory mode. All four batches completed.
+Proof sizes can vary across runs.
+
+| Releases | Direct bytes | Aggregate bytes | Direct verify (ms) | Aggregate verify (ms) | Prove (s) |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 3208 | 160240 | 0.036 | 7.889 | 0.047 |
+| 8 | 25216 | 171592 | 0.273 | 7.855 | 0.061 |
+| 32 | 100672 | 159524 | 1.113 | 8.151 | 0.134 |
+| 128 | 402496 | 182648 | 4.478 | 8.602 | 0.333 |
