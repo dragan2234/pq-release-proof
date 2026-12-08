@@ -1,18 +1,33 @@
 """Demo of 2-of-3 software release approval using leanXMSS proofs."""
 
 import argparse
-import hashlib
 import json
 from pathlib import Path
 
 import py_lean_pq as lpq
+from Crypto.Hash import keccak
+
+MANIFEST_PREFIX = b"pq-release-proof/v2\x00"
+DEFAULT_RELEASE_VERSION = "1"
 
 
-def release_message(artifact: Path) -> bytes:
-    digest = hashlib.sha256(b"pq-release-proof/v1\0")
+def release_manifest(artifact: Path, version: str) -> bytes:
+    digest = keccak.new(digest_bits=256)
     with artifact.open("rb") as stream:
         for block in iter(lambda: stream.read(1024 * 1024), b""):
             digest.update(block)
+    return json.dumps(
+        {"artifact_keccak256": digest.hexdigest(), "version": version},
+        ensure_ascii=True,
+        separators=(",", ":"),
+        sort_keys=True,
+    ).encode("ascii")
+
+
+def release_message(artifact: Path, version: str = DEFAULT_RELEASE_VERSION) -> bytes:
+    digest = keccak.new(digest_bits=256)
+    digest.update(MANIFEST_PREFIX)
+    digest.update(release_manifest(artifact, version))
     return digest.digest()
 
 
@@ -37,15 +52,15 @@ def approval_claims(trusted, signers, message):
     return [(key, message) for key in signers]
 
 
-def verify(artifact, policy_file, signers_file, proof_file):
+def verify(artifact, policy_file, signers_file, proof_file, version=DEFAULT_RELEASE_VERSION):
     trusted = decode_keys(json.loads(policy_file.read_text(encoding="utf-8")))
     signers = decode_keys(json.loads(signers_file.read_text(encoding="utf-8")))
-    claims = approval_claims(trusted, signers, release_message(artifact))
+    claims = approval_claims(trusted, signers, release_message(artifact, version))
     lpq.Aggregate.from_bytes(proof_file.read_bytes(), xmss_claims=claims)
 
 
-def make_demo(artifact: Path, output: Path):
-    message = release_message(artifact)
+def make_demo(artifact: Path, output: Path, version: str = DEFAULT_RELEASE_VERSION):
+    message = release_message(artifact, version)
     output.mkdir()
     keys = [lpq.XmssSecretKey.from_seed_pruned(byte * 32, 0, 7)
             for byte in (b"\x01", b"\x02", b"\x03")]
@@ -73,13 +88,16 @@ def main():
     verifier = commands.add_parser("verify", help="Verify using a trusted local policy")
     for field in ("artifact", "policy", "signers", "proof"):
         verifier.add_argument(field, type=Path)
+    for command in (demo, verifier):
+        command.add_argument("--version", default=DEFAULT_RELEASE_VERSION,
+                             help="Release version in the signed manifest (default: %(default)s)")
     args = parser.parse_args()
 
     try:
         if args.command == "demo":
-            make_demo(args.artifact, args.output)
+            make_demo(args.artifact, args.output, args.version)
         else:
-            verify(args.artifact, args.policy, args.signers, args.proof)
+            verify(args.artifact, args.policy, args.signers, args.proof, args.version)
             print("Verified: at least two trusted maintainers approved this artifact")
     except (OSError, ValueError, lpq.LeanPqError) as error:
         parser.exit(1, f"{args.command} failed: {error}\n")
